@@ -98,3 +98,19 @@ test("decoder parses Module text and names; unknown input gets a hint", () => {
   assert.match(decodeText("HotKeyNotRegisteredInSubNet"), /HotKeyNotRegisteredInSubNet/);
   assert.match(decodeText(""), /\/decode 7 29/);
 });
+
+test("group chats ignore non-command chatter and /token attaches Blink/Swap/Pro buttons", async () => {
+  const { post, calls } = setup();
+  await post({ update_id: 10, message: { message_id: 10, chat: { id: -1001, type: "supergroup" }, from: { id: 7 }, text: "hello everyone" } });
+  assert.equal(calls.length, 0);
+
+  await post({ update_id: 11, message: { message_id: 11, chat: { id: -1001, type: "supergroup" }, from: { id: 7 }, text: "/token@akepo_depin_bot grass" } });
+  assert.equal(calls.length, 1);
+  const kb = calls[0].body.reply_markup?.inline_keyboard;
+  assert.ok(Array.isArray(kb) && kb[0][0].url.includes("?token=GRASS"));
+
+  await post({ update_id: 12, callback_query: { id: "cb1", data: "buy_pro", message: { chat: { id: 42 } } } });
+  assert.equal(calls[1].method, "answerCallbackQuery");
+  assert.equal(calls[2].method, "sendInvoice");
+  assert.equal(calls[2].body.currency, "XTR");
+});
