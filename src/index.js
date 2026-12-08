@@ -1,0 +1,125 @@
+// Telegram webhook on Cloudflare Workers: free DePIN / Subtensor commands, and a paid full report
+// sold for Telegram Stars (XTR). Payments are recorded once per telegram_payment_charge_id in KV.
+import { decodeText, findToken, loadSnapshot, proReport, riskText, tokenText } from "./data.js";
+
+const DEFAULTS = {
+  SNAPSHOT_URL: "https://nguyenhuuthang1206-byte.github.io/solana-depin-pulse/data/latest.json",
+  REPORT_PRICE_XTR: "25",
+};
+const PAYLOAD = "depin-report-v1";
+
+const HELP = [
+  "<b>Solana DePIN &amp; Subtensor bot</b>",
+  "/risk — DePIN tokens with the thinnest Solana DEX liquidity",
+  "/token SYMBOL — one token: price, liquidity by venue, holders",
+  "/decode 7 29 — explain a Bittensor Subtensor error",
+  "/pro — full liquidity report for every Solana-native DePIN token (paid in Stars)",
+  "/paysupport — help with a payment",
+].join("\n");
+
+function api(env, fetcher) {
+  return async (method, body) => {
+    const res = await fetcher(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return res.json().catch(() => ({ ok: false }));
+  };
+}
+
+function parseCommand(text) {
+  const m = String(text || "").trim().match(/^\/([a-z_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  return m ? { cmd: m[1].toLowerCase(), arg: (m[2] || "").trim() } : null;
+}
+
+async function handleMessage(msg, env, call, fetcher) {
+  const chat = msg.chat.id;
+  const send = (text, extra = {}) => call("sendMessage", { chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+
+  if (msg.successful_payment) {
+    const p = msg.successful_payment;
+    const key = `charge:${p.telegram_payment_charge_id}`;
+    if (await env.PAYMENTS.get(key)) return; // Telegram retried the update: already delivered
+    await env.PAYMENTS.put(key, JSON.stringify({ user: msg.from?.id, amount: p.total_amount, currency: p.currency, payload: p.invoice_payload, at: new Date().toISOString() }));
+    const snap = await loadSnapshot(env.SNAPSHOT_URL, fetcher);
+    await send(proReport(snap));
+    return;
+  }
+
+  const c = parseCommand(msg.text);
+  if (!c) return send("Send /help to see what I can do.");
+
+  switch (c.cmd) {
+    case "start":
+    case "help":
+      return send(HELP);
+    case "risk":
+      return send(riskText(await loadSnapshot(env.SNAPSHOT_URL, fetcher)));
+    case "token": {
+      if (!c.arg) return send("Send a symbol, e.g. <code>/token GRASS</code>.");
+      const snap = await loadSnapshot(env.SNAPSHOT_URL, fetcher);
+      const t = findToken(snap, c.arg);
+      return send(t ? tokenText(t, snap) : "Token not found in the Solana DePIN dataset. Try /risk for the list.");
+    }
+    case "decode":
+      return send(decodeText(c.arg));
+    case "pro":
+      return call("sendInvoice", {
+        chat_id: chat,
+        title: "Solana DePIN liquidity report",
+        description: "Every Solana-native DePIN token in one message: market cap, DEX liquidity and its share of market cap, top-10 holder share, 7-day move. Built from today's snapshot.",
+        payload: PAYLOAD,
+        provider_token: "", // Telegram Stars: empty provider token
+        currency: "XTR",
+        prices: [{ label: "Report", amount: Number(env.REPORT_PRICE_XTR) }],
+      });
+    case "paysupport":
+      return send("For any problem with a payment, reply here with the date and the amount in Stars; a refund is issued when the report was not delivered.");
+    default:
+      return send("Unknown command. Send /help.");
+  }
+}
+
+export function createApp(overrides = {}) {
+  const fetcher = overrides.fetcher || fetch;
+  return {
+    async fetch(request, workerEnv = {}) {
+      const env = { ...DEFAULTS, ...workerEnv, ...(overrides.env || {}) };
+      const url = new URL(request.url);
+
+      if (url.pathname === "/") return new Response("ok", { headers: { "Content-Type": "text/plain" } });
+      if (url.pathname !== "/webhook") return new Response("not found", { status: 404 });
+      if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
+      if (!env.WEBHOOK_SECRET || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
+        return new Response("forbidden", { status: 403 });
+      }
+      if (Number(request.headers.get("content-length") || 0) > 64 * 1024) return new Response("too large", { status: 413 });
+
+      const update = await request.json().catch(() => null);
+      if (!update) return new Response("bad request", { status: 400 });
+      const call = api(env, fetcher);
+
+      try {
+        if (update.pre_checkout_query) {
+          // must be answered within 10 s; only the known payload in Stars is accepted
+          const q = update.pre_checkout_query;
+          const ok = q.currency === "XTR" && q.invoice_payload === PAYLOAD && q.total_amount === Number(env.REPORT_PRICE_XTR);
+          await call("answerPreCheckoutQuery", ok
+            ? { pre_checkout_query_id: q.id, ok: true }
+            : { pre_checkout_query_id: q.id, ok: false, error_message: "This invoice is no longer valid. Send /pro for a new one." });
+        } else if (update.message) {
+          await handleMessage(update.message, env, call, fetcher);
+        }
+      } catch {
+        // answer 200 anyway so Telegram does not retry a message we cannot serve; the user sees a short note
+        if (update.message?.chat?.id) {
+          await call("sendMessage", { chat_id: update.message.chat.id, text: "Data is temporarily unavailable, please try again in a minute." }).catch(() => {});
+        }
+      }
+      return new Response("ok");
+    },
+  };
+}
+
+export default createApp();

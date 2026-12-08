@@ -1,0 +1,14 @@
+name = "telegram-depin-bot"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+SNAPSHOT_URL = "https://nguyenhuuthang1206-byte.github.io/solana-depin-pulse/data/latest.json"
+REPORT_PRICE_XTR = "25"
+
+# telegram_payment_charge_id -> delivery record (dedupes Telegram retries)
+[[kv_namespaces]]
+binding = "PAYMENTS"
+id = "0228bc94aa124a9892d7ba43b4535671"
+
+# secrets (wrangler secret put): BOT_TOKEN, WEBHOOK_SECRET
