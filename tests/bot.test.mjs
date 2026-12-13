@@ -114,3 +114,13 @@ test("group chats ignore non-command chatter and /token attaches Blink/Swap/Pro 
   assert.equal(calls[2].method, "sendInvoice");
   assert.equal(calls[2].body.currency, "XTR");
 });
+
+test("GET /app, /terms and /privacy serve the Mini App and legal pages", async () => {
+  const app = createApp();
+  for (const p of ["/app", "/terms", "/privacy"]) {
+    const res = await app.fetch(new Request(`https://bot.example.com${p}`), {});
+    assert.equal(res.status, 200, `Expected 200 for ${p}`);
+    const html = await res.text();
+    assert.match(html, /<!doctype html>/i);
+  }
+});

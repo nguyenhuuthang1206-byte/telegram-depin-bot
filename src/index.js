@@ -1,12 +1,15 @@
 // Telegram webhook on Cloudflare Workers: free DePIN / Subtensor commands, and a paid full report
 // sold for Telegram Stars (XTR). Payments are recorded once per telegram_payment_charge_id in KV.
 import { decodeText, findToken, loadSnapshot, proReport, riskText, tokenText } from "./data.js";
+import { miniAppHtml, privacyHtml, termsHtml } from "./webapp.js";
 
 const DEFAULTS = {
   SNAPSHOT_URL: "https://nguyenhuuthang1206-byte.github.io/solana-depin-pulse/data/latest.json",
   REPORT_PRICE_XTR: "25",
   BLINK_BASE: "https://solana-depin-blinks.pulse-x402-gateway.workers.dev",
   SWAP_HUB_URL: "https://nguyenhuuthang1206-byte.github.io/multichain-swap-hub/",
+  MINI_APP_URL: "https://telegram-depin-bot.pulse-x402-gateway.workers.dev/app",
+  ADSGRAM_BLOCK_ID: "",
 };
 const PAYLOAD = "depin-report-v1";
 const CB_BUY_PRO = "buy_pro";
@@ -48,9 +51,22 @@ function sendProInvoice(chat, env, call) {
   });
 }
 
+function startKeyboard(env) {
+  return {
+    inline_keyboard: [
+      [{ text: "Open DePIN Scanner (Mini App)", web_app: { url: env.MINI_APP_URL } }],
+      [
+        { text: "Solana DePIN Blink", url: env.BLINK_BASE },
+        { text: `Full Report (${env.REPORT_PRICE_XTR} ⭐)`, callback_data: CB_BUY_PRO },
+      ],
+    ],
+  };
+}
+
 function riskKeyboard(env) {
   return {
     inline_keyboard: [
+      [{ text: "Open DePIN Scanner (Mini App)", web_app: { url: env.MINI_APP_URL } }],
       [{ text: `Full Report (${env.REPORT_PRICE_XTR} ⭐)`, callback_data: CB_BUY_PRO }],
       [
         { text: "Solana DePIN Blink", url: env.BLINK_BASE },
@@ -97,7 +113,7 @@ async function handleMessage(msg, env, call, fetcher) {
   switch (c.cmd) {
     case "start":
     case "help":
-      return send(HELP);
+      return send(HELP, isGroup ? {} : { reply_markup: startKeyboard(env) });
     case "risk":
       return send(riskText(await loadSnapshot(env.SNAPSHOT_URL, fetcher)), { reply_markup: riskKeyboard(env) });
     case "token": {
@@ -128,6 +144,19 @@ export function createApp(overrides = {}) {
       const url = new URL(request.url);
 
       if (url.pathname === "/") return new Response("ok", { headers: { "Content-Type": "text/plain" } });
+      if (url.pathname === "/app") {
+        return new Response(
+          miniAppHtml({
+            snapshotUrl: env.SNAPSHOT_URL,
+            blinkBase: env.BLINK_BASE,
+            swapHubUrl: env.SWAP_HUB_URL,
+            adsgramBlockId: env.ADSGRAM_BLOCK_ID,
+          }),
+          { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } },
+        );
+      }
+      if (url.pathname === "/terms") return new Response(termsHtml(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      if (url.pathname === "/privacy") return new Response(privacyHtml(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
       if (url.pathname !== "/webhook") return new Response("not found", { status: 404 });
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (!env.WEBHOOK_SECRET || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
