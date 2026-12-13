@@ -68,7 +68,7 @@ export function miniAppHtml({ snapshotUrl, blinkBase, swapHubUrl, adsgramBlockId
   </div>
   <div class="list" id="list"></div>
   <footer>
-    Not financial advice · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+    Not financial advice · <a href="https://hoppay-multihopper.pulse-x402-gateway.workers.dev" target="_blank" rel="noreferrer">HopPay Private Send</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
   </footer>
   <script>
     const CFG = ${cfg};
