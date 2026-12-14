@@ -9,6 +9,8 @@ const DEFAULTS = {
   BLINK_BASE: "https://solana-depin-blinks.pulse-x402-gateway.workers.dev",
   SWAP_HUB_URL: "https://nguyenhuuthang1206-byte.github.io/multichain-swap-hub/",
   MINI_APP_URL: "https://telegram-depin-bot.pulse-x402-gateway.workers.dev/app",
+  HOPPAY_URL: "https://hoppay-multihopper.pulse-x402-gateway.workers.dev",
+  BOT_USERNAME: "akepo_depin_bot",
   ADSGRAM_BLOCK_ID: "",
 };
 const PAYLOAD = "depin-report-v1";
@@ -58,6 +60,10 @@ function startKeyboard(env) {
       [
         { text: "Solana DePIN Blink", url: env.BLINK_BASE },
         { text: `Full Report (${env.REPORT_PRICE_XTR} ⭐)`, callback_data: CB_BUY_PRO },
+      ],
+      [
+        { text: "Private Send (HopPay)", url: env.HOPPAY_URL },
+        { text: "EVM Bridge / Swap", url: env.SWAP_HUB_URL },
       ],
     ],
   };
@@ -111,7 +117,12 @@ async function handleMessage(msg, env, call, fetcher) {
   }
 
   switch (c.cmd) {
-    case "start":
+    case "start": {
+      const arg = c.arg.toLowerCase();
+      if (arg === "pro" && !isGroup) return sendProInvoice(chat, env, call);
+      if (arg === "risk") return send(riskText(await loadSnapshot(env.SNAPSHOT_URL, fetcher)), { reply_markup: riskKeyboard(env) });
+      return send(HELP, isGroup ? {} : { reply_markup: startKeyboard(env) });
+    }
     case "help":
       return send(HELP, isGroup ? {} : { reply_markup: startKeyboard(env) });
     case "risk":
@@ -150,6 +161,8 @@ export function createApp(overrides = {}) {
             snapshotUrl: env.SNAPSHOT_URL,
             blinkBase: env.BLINK_BASE,
             swapHubUrl: env.SWAP_HUB_URL,
+            hoppayUrl: env.HOPPAY_URL,
+            botUsername: env.BOT_USERNAME,
             adsgramBlockId: env.ADSGRAM_BLOCK_ID,
           }),
           { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" } },

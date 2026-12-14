@@ -116,11 +116,27 @@ test("group chats ignore non-command chatter and /token attaches Blink/Swap/Pro 
 });
 
 test("GET /app, /terms and /privacy serve the Mini App and legal pages", async () => {
-  const app = createApp();
+  const app = createApp({ env: { ADSGRAM_BLOCK_ID: "65254" } });
   for (const p of ["/app", "/terms", "/privacy"]) {
     const res = await app.fetch(new Request(`https://bot.example.com${p}`), {});
     assert.equal(res.status, 200, `Expected 200 for ${p}`);
     const html = await res.text();
     assert.match(html, /<!doctype html>/i);
+    if (p === "/app") {
+      assert.match(html, /65254/);
+      assert.match(html, /hoppay-multihopper/);
+      assert.match(html, /exportCsv/);
+      assert.match(html, /\?start=pro/);
+    }
   }
+});
+
+test("/start pro sends a Stars invoice and /start risk returns the risk summary", async () => {
+  const { post, calls } = setup();
+  await post(msg("/start pro"));
+  await post(msg("/start risk"));
+  assert.equal(calls[0].method, "sendInvoice");
+  assert.equal(calls[0].body.currency, "XTR");
+  assert.equal(calls[1].method, "sendMessage");
+  assert.match(calls[1].body.text, /Thinnest Solana DEX liquidity/);
 });
